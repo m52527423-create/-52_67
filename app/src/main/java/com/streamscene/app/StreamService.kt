@@ -58,6 +58,7 @@ import java.util.Date
 import java.util.Locale
 import java.io.File
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -141,6 +142,7 @@ class StreamService : Service(), ConnectChecker, FloatingControls.Actions {
   private var liveSince = 0L
   private var viewers: Int? = null
   private var kbps = 0L
+  private var statN = 0
   private var micMuted = false
   private var fw = 1280
   private var fh = 720
@@ -784,6 +786,7 @@ class StreamService : Service(), ConnectChecker, FloatingControls.Actions {
     // не даём автокачеству падать ниже половины — иначе картинка рассыпается на квадраты
     adapter = QueueAwareBitrateAdapter(maxVideo + AUDIO_BITRATE, max(1_200_000, maxVideo / 2) + AUDIO_BITRATE) { b ->
       val v = (b - AUDIO_BITRATE).coerceAtLeast(300_000)
+      if (abs(v - videoBitrate) > 150_000) Log.i(TAG, "quality: auto bitrate ${videoBitrate / 1000} -> ${v / 1000} kbps (max ${maxVideoBitrate / 1000})")
       videoBitrate = v
       try { stream?.setVideoBitrateOnFly(v) } catch (_: Exception) {}
     }
@@ -793,6 +796,7 @@ class StreamService : Service(), ConnectChecker, FloatingControls.Actions {
     if (!running) return
     if (status >= PowerManager.THERMAL_STATUS_SEVERE && !thermalCapped) {
       thermalCapped = true
+      Log.i(TAG, "quality: thermal cap, status=$status")
       val capped = (maxVideoBitrate * 0.6f).toInt()
       if (adapter != null) makeAdapter(capped)
       try { stream?.setVideoBitrateOnFly(capped) } catch (_: Exception) {}
@@ -1016,6 +1020,7 @@ class StreamService : Service(), ConnectChecker, FloatingControls.Actions {
 
   override fun onNewBitrate(bitrate: Long) {
     kbps = bitrate / 1000
+    if (++statN % 10 == 0) Log.i(TAG, "quality: sent $kbps kbps, target ${videoBitrate / 1000}, frame ${fw}x$fh")
     StreamState.emit("bitrate") { put("kbps", kbps); put("target", videoBitrate / 1000); put("max", maxVideoBitrate / 1000) }
   }
 
